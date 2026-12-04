@@ -32,9 +32,12 @@ private func copyPackage() throws -> URL {
     try FileManager.default.removeItem(at: root.appendingPathComponent("legado.js"))
     #expect(throws: ParserPackage.PackageError.self) { try ParserPackage(directory: root) }
     var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("manifest.json"))) as? [String: Any])
-    manifest["hostAPIVersion"] = 999
+    manifest["hostAPIVersion"] = "99.0.0"
     try JSONSerialization.data(withJSONObject: manifest).write(to: root.appendingPathComponent("manifest.json"))
     #expect(throws: ParserPackage.PackageError.self) { try ParserPackage(directory: root) }
+    manifest["hostAPIVersion"] = 1
+    try JSONSerialization.data(withJSONObject: manifest).write(to: root.appendingPathComponent("manifest.json"))
+    #expect(throws: DecodingError.self) { try ParserPackage(directory: root) }
 }
 
 @Test func loadedParserPackageIsAnImmutableInvocationSnapshot() throws {

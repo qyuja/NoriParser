@@ -2,14 +2,14 @@
 
 随阅独立的书源解析包，包含 Nori 源、Legado 和原有随阅 JS 的运行时，以及 Legado JSON 导入适配。App 通过自己的 QuickJS 沙箱与原生宿主执行它们。
 
-当前解析包版本 `0.2.0`，宿主接口版本 `1`。解析包版本、Nori 源文件格式编号、宿主 SDK 版本及各书源自己的版本分别管理。
+当前解析包、Nori 宿主 SDK 与书源发布版本统一为 `v26.0.1`，按“年.大版本.小版本”递增；解析包要求的 `hostAPIVersion` 为字符串 `"26.0.1"`。源文件的 `schemaVersion` 是文件结构号，独立于展示版本。
 
 ## 使用
 
 SwiftPM：
 
 ```swift
-.package(url: "https://github.com/qyuja/NoriParser.git", exact: "0.2.0")
+.package(url: "https://github.com/qyuja/NoriParser.git", exact: "26.0.1")
 ```
 
 依赖 product `NoriParser` 后，可读取随包资源：
@@ -21,7 +21,9 @@ let parser = ParserPackage.bundled
 let bootstrap = try parser.bootstrap(for: "nori")
 ```
 
-运行时标识为 `nori`、`legado`、`javascript`。Nori 只加载自己的 SDK，Legado 和原有随阅 JS 保留各自入口。Nori 源继续使用现有的 `schemaVersion: 2` 和能力标识；旧 Nori 协议已移除。
+运行时标识为 `nori`、`legado`、`javascript`。Nori 只加载自己的 SDK，Legado 和原有随阅 JS 保留各自入口。Nori 源继续使用 `schemaVersion: 2`，能力依赖统一使用 `core`、`script`、`http` 等无版本后缀名称；已有安装中的旧依赖名称读取时映射到同一套当前接口，不改写源原文或身份。
+
+App 原生宿主必须支持 `hostAPIVersion: "26.0.1"`，并提供当前能力清单。旧版宿主接口 `1` 的 App 需要先升级 App；下载解析 JS 不会增加或替换原生宿主能力。
 
 此 Swift 包只提供不可变资源快照，不包含 JS 引擎。宿主仍需提供 QuickJS、HTTP、DOM / XPath、底层编解码、执行预算与取消、原生协议校验，以及账号和用户状态存储。
 
@@ -57,7 +59,7 @@ python3 scripts/build.py --output dist
 
 输出：
 
-- `nori-parser-0.2.0.zip`：仅含清单及其引用的 JS。
+- `nori-parser-26.0.1.zip`：仅含清单及其引用的 JS。
 - `release.json`：版本、宿主接口要求、ZIP 文件名、SHA256 和字节数。
 - `SHA256SUMS`：ZIP 与 `release.json` 的摘要。
 
@@ -72,8 +74,8 @@ ZIP 不包含 Swift / App 二进制、第三方原生库、书源文件、账号
 3. 创建并推送与版本一致的标签，例如：
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag v26.0.1
+git push origin v26.0.1
 ```
 
 标签必须为稳定版本 `vX.Y.Z`，并与清单版本一致。workflow 在检查通过后创建公开 Release，上传 ZIP、`release.json` 和 `SHA256SUMS`；已有 Release 不覆盖。也可以在 Actions 中手动运行 workflow，指定已存在的标签；检查和打包始终使用该标签的代码。

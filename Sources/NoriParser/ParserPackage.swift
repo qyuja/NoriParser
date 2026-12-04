@@ -10,7 +10,7 @@ public struct ParserPackage: Sendable {
         public let format: String
         public let formatVersion: Int
         public let version: String
-        public let hostAPIVersion: Int
+        public let hostAPIVersion: String
         public let runtimes: [String: Runtime]
         public let importScript: String
     }
@@ -27,7 +27,7 @@ public struct ParserPackage: Sendable {
         }
     }
 
-    public static let hostAPIVersion = 1
+    public static let hostAPIVersion = "26.0.1"
     public let manifest: Manifest
     private let scripts: [String: String]
 

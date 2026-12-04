@@ -232,8 +232,13 @@ globalThis.Nori = (function () {
     register(sources);
     const site = pkg.sites.find(s => s.id === config.siteID);
     if (!site) fail('invalid_definition','','/siteID');
-    const declared = new Set([...(pkg.requires || []),...(site.requires || [])]);
     const supported = new Set(config.capabilities);
+    function canonicalCapability(name) {
+      const current = name.replace(/-v[12]$/, '');
+      const suffix = current === 'core' || current === 'script' ? '-v2' : '-v1';
+      return supported.has(current) && name === current + suffix ? current : name;
+    }
+    const declared = new Set([...(pkg.requires || []),...(site.requires || [])].map(canonicalCapability));
     const need = cap => { if (!declared.has(cap) || !supported.has(cap)) fail('unsupported_feature','',cap); };
     let phase = 'initializing';
     let phaseViolation = false;
@@ -279,21 +284,21 @@ globalThis.Nori = (function () {
       seen.add(value); for (const child of Object.values(value)) if (child !== undefined) assertJSON(child,seen); seen.delete(value);
     }
     const dom = Object.freeze({
-      parse(value) { need('html-v1'); return handle(call('domParse',responses.has(value) ? {response:responses.get(value).id} : {html:value})); },
-      select(root,selector) { need('css-v1'); const ids = call('domSelect',unhandle(root),stringArgument(selector)); return ids.length ? handle(ids[0]) : null; },
-      selectAll(root,selector) { need('css-v1'); return call('domSelect',unhandle(root),stringArgument(selector)).map(handle); },
-      text(node) { need('html-v1'); return call('domRead',unhandle(node),'text'); },
-      ownText(node) { need('html-v1'); return call('domRead',unhandle(node),'ownText'); },
-      html(node) { need('html-v1'); return call('domRead',unhandle(node),'html'); },
-      attr(node,name) { need('html-v1'); return call('domRead',unhandle(node),'attr',stringArgument(name)); },
-      free(root) { need('html-v1'); call('domFree',unhandle(root)); },
+      parse(value) { need('html'); return handle(call('domParse',responses.has(value) ? {response:responses.get(value).id} : {html:value})); },
+      select(root,selector) { need('css'); const ids = call('domSelect',unhandle(root),stringArgument(selector)); return ids.length ? handle(ids[0]) : null; },
+      selectAll(root,selector) { need('css'); return call('domSelect',unhandle(root),stringArgument(selector)).map(handle); },
+      text(node) { need('html'); return call('domRead',unhandle(node),'text'); },
+      ownText(node) { need('html'); return call('domRead',unhandle(node),'ownText'); },
+      html(node) { need('html'); return call('domRead',unhandle(node),'html'); },
+      attr(node,name) { need('html'); return call('domRead',unhandle(node),'attr',stringArgument(name)); },
+      free(root) { need('html'); call('domFree',unhandle(root)); },
       xpath(root,expression,options = {}) {
-        need('xpath-v1'); need('html-v1');
+        need('xpath'); need('html');
         if (options.attr !== undefined && options.read !== undefined) fail('value_invalid','','/dom/xpath');
         return restoreValue(call('xpath',unhandle(root),stringArgument(expression),options.read || 'text',options.attr || null,!!options.all));
       }
     });
-    const json = Object.freeze({query(value,path,options) { need('json-v1'); need('jsonpath-v1'); return jsonPath(responses.has(value) ? value.json() : value,stringArgument(path),!!(options && options.all)); }});
+    const json = Object.freeze({query(value,path,options) { need('json'); need('jsonpath'); return jsonPath(responses.has(value) ? value.json() : value,stringArgument(path),!!(options && options.all)); }});
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     const bytesArgument = value => {
       if (!(value instanceof Uint8Array) || value.byteLength > limits.maxBinaryBytes) fail('value_invalid','','/binary');
@@ -326,22 +331,22 @@ globalThis.Nori = (function () {
       return bytes;
     }
     const codecSync = Object.freeze({
-      base64Encode(text) { need('codec-v1'); return call('codec','base64Encode',stringArgument(text)); },
-      base64Decode(text) { need('codec-v1'); return call('codec','base64Decode',stringArgument(text)); },
-      encode(text,charset = 'utf-8') { need('codec-v1'); need('binary-v1'); return fromBase64(call('codec','encode',stringArgument(text),stringArgument(charset))); },
-      decode(bytes,charset = 'utf-8') { need('codec-v1'); need('binary-v1'); return call('codec','decode',toBase64(bytes),stringArgument(charset)); },
-      toBase64(bytes) { need('codec-v1'); need('binary-v1'); return toBase64(bytes); },
-      fromBase64(text) { need('codec-v1'); need('binary-v1'); return fromBase64(text); },
-      toHex(bytes) { need('codec-v1'); need('binary-v1'); return Array.from(bytesArgument(bytes),b=>b.toString(16).padStart(2,'0')).join(''); },
+      base64Encode(text) { need('codec'); return call('codec','base64Encode',stringArgument(text)); },
+      base64Decode(text) { need('codec'); return call('codec','base64Decode',stringArgument(text)); },
+      encode(text,charset = 'utf-8') { need('codec'); need('binary'); return fromBase64(call('codec','encode',stringArgument(text),stringArgument(charset))); },
+      decode(bytes,charset = 'utf-8') { need('codec'); need('binary'); return call('codec','decode',toBase64(bytes),stringArgument(charset)); },
+      toBase64(bytes) { need('codec'); need('binary'); return toBase64(bytes); },
+      fromBase64(text) { need('codec'); need('binary'); return fromBase64(text); },
+      toHex(bytes) { need('codec'); need('binary'); return Array.from(bytesArgument(bytes),b=>b.toString(16).padStart(2,'0')).join(''); },
       fromHex(text) {
-        need('codec-v1'); need('binary-v1'); stringArgument(text);
+        need('codec'); need('binary'); stringArgument(text);
         if(text.length > limits.maxBinaryBytes * 2 || text.length % 2 || !/^[0-9a-f]*$/i.test(text)) fail('value_invalid','','/codec/hex');
         const result = new Uint8Array(text.length / 2);
         for(let i=0;i<result.length;i++)result[i]=parseInt(text.slice(i*2,i*2+2),16);
         return result;
       }
     });
-    const codec = Object.freeze({...codecSync, async digest(algorithm,text) { allow(); need('codec-v1'); return call('codec','digest',stringArgument(algorithm),stringArgument(text)); }});
+    const codec = Object.freeze({...codecSync, async digest(algorithm,text) { allow(); need('codec'); return call('codec','digest',stringArgument(algorithm),stringArgument(text)); }});
     function cryptoOptions(options) {
       if (!options || typeof options !== 'object') fail('value_invalid','','/crypto');
       const result = {algorithm:stringArgument(options.algorithm)};
@@ -349,40 +354,40 @@ globalThis.Nori = (function () {
       return result;
     }
     const crypto = Object.freeze({
-      async digest(algorithm,data) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','digest',{algorithm:stringArgument(algorithm),data:toBase64(data)})); },
-      async hmac(algorithm,key,data) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','hmac',{algorithm:stringArgument(algorithm),key:toBase64(key),data:toBase64(data)})); },
-      async encrypt(options) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','encrypt',cryptoOptions(options))); },
-      async decrypt(options) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','decrypt',cryptoOptions(options))); },
-      async sign(options) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','sign',cryptoOptions(options))); },
-      async verify(options) { allow(); need('crypto-v1'); need('binary-v1'); return call('crypto','verify',cryptoOptions(options)); },
-      randomBytes(length) { allow(); need('crypto-v1'); need('binary-v1'); return fromBase64(call('crypto','randomBytes',length)); }
+      async digest(algorithm,data) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','digest',{algorithm:stringArgument(algorithm),data:toBase64(data)})); },
+      async hmac(algorithm,key,data) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','hmac',{algorithm:stringArgument(algorithm),key:toBase64(key),data:toBase64(data)})); },
+      async encrypt(options) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','encrypt',cryptoOptions(options))); },
+      async decrypt(options) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','decrypt',cryptoOptions(options))); },
+      async sign(options) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','sign',cryptoOptions(options))); },
+      async verify(options) { allow(); need('crypto'); need('binary'); return call('crypto','verify',cryptoOptions(options)); },
+      randomBytes(length) { allow(); need('crypto'); need('binary'); return fromBase64(call('crypto','randomBytes',length)); }
     });
     const zipHandles = new WeakMap();
     function zipID(value) { const id=zipHandles.get(value); if(!id)fail('value_invalid','','/zip/handle'); return id; }
     const zip = Object.freeze({
-      open(bytes) { allow(); need('zip-v1'); need('binary-v1'); const value=Object.freeze(Object.create(null)); zipHandles.set(value,call('zipOpen',toBase64(bytes))); return value; },
-      entries(archive) { allow(); need('zip-v1'); return freeze(call('zipEntries',zipID(archive))); },
-      read(archive,path) { allow(); need('zip-v1'); need('binary-v1'); return fromBase64(call('zipRead',zipID(archive),stringArgument(path))); },
-      close(archive) { allow(); need('zip-v1'); call('zipClose',zipID(archive)); zipHandles.delete(archive); }
+      open(bytes) { allow(); need('zip'); need('binary'); const value=Object.freeze(Object.create(null)); zipHandles.set(value,call('zipOpen',toBase64(bytes))); return value; },
+      entries(archive) { allow(); need('zip'); return freeze(call('zipEntries',zipID(archive))); },
+      read(archive,path) { allow(); need('zip'); need('binary'); return fromBase64(call('zipRead',zipID(archive),stringArgument(path))); },
+      close(archive) { allow(); need('zip'); call('zipClose',zipID(archive)); zipHandles.delete(archive); }
     });
     const url = Object.freeze({
-      resolve(value,base) { need('url-v1'); return call('url','resolve',stringArgument(value),base === undefined ? null : stringArgument(base)); },
-      parse(value,base) { need('url-v1'); return freeze(call('url','parse',stringArgument(value),base === undefined ? null : stringArgument(base))); }
+      resolve(value,base) { need('url'); return call('url','resolve',stringArgument(value),base === undefined ? null : stringArgument(base)); },
+      parse(value,base) { need('url'); return freeze(call('url','parse',stringArgument(value),base === undefined ? null : stringArgument(base))); }
     });
     const content = Object.freeze({blocks(value,options) {
-      allow(); need('content-v1');
+      allow(); need('content');
       if (!options || !['html','text'].includes(options.format)) fail('value_invalid','','/content/format');
       if (options.remove !== undefined && (!Array.isArray(options.remove) || options.remove.some(x=>typeof x!=='string'))) fail('value_invalid','','/content/remove');
       for(const key of ['baseURL','endpoint','session']) if(options[key]!==undefined) stringArgument(options[key]);
       if(options.session && !options.endpoint)fail('value_invalid','','/content/session');
-      if (options.format === 'html') need('html-v1');
-      if (options.remove && options.remove.length) need('css-v1');
+      if (options.format === 'html') need('html');
+      if (options.remove && options.remove.length) need('css');
       return call('contentBlocks',handles.has(value) ? bridgeValue(value) : stringArgument(value),{format:options.format,remove:options.remove || [],endpoint:options.endpoint || null,session:options.session || null},options.baseURL || '');
     }});
-    const task = Object.freeze({async sleep(milliseconds) { allow(); need('task-v1'); call('sleep',milliseconds); }});
-    const log = Object.freeze({event(name,metrics = {}) { allow(); need('diagnostics-v1'); assertJSON(metrics); call('log',stringArgument(name),metrics); }});
+    const task = Object.freeze({async sleep(milliseconds) { allow(); need('task'); call('sleep',milliseconds); }});
+    const log = Object.freeze({event(name,metrics = {}) { allow(); need('diagnostics'); assertJSON(metrics); call('log',stringArgument(name),metrics); }});
     const signal = Object.freeze({get aborted() { return call('cancellationStatus'); }, throwIfAborted() { call('checkCancellation'); }});
-    const capabilities = Object.freeze({has(name) { return declared.has(name) && supported.has(name); }});
+    const capabilities = Object.freeze({has(name) { name = canonicalCapability(stringArgument(name)); return declared.has(name) && supported.has(name); }});
     const runtime = freeze(config.host);
     function binding(value, parameters, authentication) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -423,14 +428,14 @@ globalThis.Nori = (function () {
       return result;
     }
     const http = Object.freeze({async request(options) {
-      allow(); need('http-v1');
+      allow(); need('http');
       if (!options || typeof options !== 'object') fail('value_invalid','','/request');
       const raw = {...options};
       if (own(options,'bytes')) {
-        need('http-extended-v1'); need('binary-v1'); raw.bodyBase64 = toBase64(options.bytes); delete raw.bytes;
+        need('http-extended'); need('binary'); raw.bodyBase64 = toBase64(options.bytes); delete raw.bytes;
       }
       if (own(raw,'bodyBase64') && !own(options,'bytes')) fail('value_invalid','','/request/body');
-      if (raw.responseType === 'bytes') { need('http-extended-v1'); need('binary-v1'); }
+      if (raw.responseType === 'bytes') { need('http-extended'); need('binary'); }
       assertJSON(raw);
       const snapshot = clone(raw), value = call('request',snapshot), id = value.responseID;
       let parsed, hasJSON = false, text = value.body;
@@ -438,32 +443,32 @@ globalThis.Nori = (function () {
         status:value.status, url:value.url, headers:freeze(value.headers),
         get body() {
           if (text === undefined) {
-            need('binary-v1');
+            need('binary');
             text = call('responseText',id);
           }
           return text;
         },
-        bytes() { need('binary-v1'); if (!value.bodyBase64) fail('unsupported_feature','','/response/bytes'); return fromBase64(value.bodyBase64); },
-        json() { need('json-v1'); if (!hasJSON) { try { parsed = freeze(JSON.parse(response.body)); } catch (_) { fail('value_invalid','','/response/json'); } hasJSON = true; responses.get(response).format = 'json'; } return parsed; }
+        bytes() { need('binary'); if (!value.bodyBase64) fail('unsupported_feature','','/response/bytes'); return fromBase64(value.bodyBase64); },
+        json() { need('json'); if (!hasJSON) { try { parsed = freeze(JSON.parse(response.body)); } catch (_) { fail('value_invalid','','/response/json'); } hasJSON = true; responses.get(response).format = 'json'; } return parsed; }
       };
       responses.set(response,{id,format:(value.headers['content-type'] || '').includes('json') ? 'json' : 'html',parameters:freeze(snapshot.parameters || {})});
       return Object.freeze(response);
     }});
     const cacheAPI = Object.freeze({
-      get(key) { allow(); need('cache-v1'); stringArgument(key); const entry=own(cache,key) && cache[key]; if(!entry || entry.expiresAt <= call('now')) { delete cache[key]; return undefined; } return clone(entry.value); },
+      get(key) { allow(); need('cache'); stringArgument(key); const entry=own(cache,key) && cache[key]; if(!entry || entry.expiresAt <= call('now')) { delete cache[key]; return undefined; } return clone(entry.value); },
       set(key,value,options) {
-        allow(); need('cache-v1'); stringArgument(key);
+        allow(); need('cache'); stringArgument(key);
         const ttl = options && options.ttlMs;
         if(phase === 'authentication' || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > limits.maxCacheTTLMillis) fail('value_invalid','','/cache/ttlMs');
         assertJSON(value);
         Object.defineProperty(cache,key,{value:{value:clone(value),expiresAt:call('now')+ttl},writable:true,enumerable:true,configurable:true});
       },
-      remove(key) { allow(); need('cache-v1'); delete cache[stringArgument(key)]; }
+      remove(key) { allow(); need('cache'); delete cache[stringArgument(key)]; }
     });
     const stateAPI = Object.freeze({
-      get(key) { allow(); need('state-v1'); stringArgument(key); return own(state,key) ? clone(state[key]) : undefined; },
-      set(key,value) { allow(); need('state-v1'); stringArgument(key); if (phase === 'authentication') fail('unsupported_feature'); assertJSON(value); Object.defineProperty(state,key,{value:clone(value),writable:true,enumerable:true,configurable:true}); },
-      remove(key) { allow(); need('state-v1'); stringArgument(key); delete state[key]; }
+      get(key) { allow(); need('state'); stringArgument(key); return own(state,key) ? clone(state[key]) : undefined; },
+      set(key,value) { allow(); need('state'); stringArgument(key); if (phase === 'authentication') fail('unsupported_feature'); assertJSON(value); Object.defineProperty(state,key,{value:clone(value),writable:true,enumerable:true,configurable:true}); },
+      remove(key) { allow(); need('state'); stringArgument(key); delete state[key]; }
     });
     function fieldContext(response) { return Object.freeze({input,signal,capabilities,runtime,dom,json,codec:codecSync,url,response,fail}); }
     function invokeField(entry,value,response) {
@@ -496,14 +501,14 @@ globalThis.Nori = (function () {
           if (!Array.isArray(selected)) fail('value_invalid','','/each/select');
           value = selected.map(current => map(expression.each.fields,current));
         } else if (own(expression,'css')) {
-          need('css-v1'); const ids = call('domSelect',unhandle(scope),expression.css);
+          need('css'); const ids = call('domSelect',unhandle(scope),expression.css);
           const read = id => expression.read === 'node' ? handle(id) : call('domRead',id,expression.attr !== undefined ? 'attr' : expression.read || 'text',expression.attr || '');
           value = expression.all ? ids.map(read) : ids.length ? read(ids[0]) : null;
         } else if (own(expression,'xpath')) {
-          need('xpath-v1'); value = restoreValue(call('xpath',unhandle(scope),expression.xpath,expression.read || 'text',expression.attr || null,!!expression.all));
+          need('xpath'); value = restoreValue(call('xpath',unhandle(scope),expression.xpath,expression.read || 'text',expression.attr || null,!!expression.all));
         } else if (own(expression,'jsonpath')) value = json.query(scope,expression.jsonpath,{all:expression.all});
         else if (own(expression,'regex')) {
-          need('regex-v1'); const spec = expression.regex;
+          need('regex'); const spec = expression.regex;
           const text = handles.has(scope) ? dom.text(scope) : typeof scope === 'string' ? scope : JSON.stringify(scope);
           let regex; try { regex = new RegExp(spec.pattern,(spec.flags || []).join('') + (expression.all ? 'g' : '')); } catch (_) { fail('value_invalid','','/regex'); }
           const group = spec.group || 0;
@@ -512,13 +517,13 @@ globalThis.Nori = (function () {
         } else if (own(expression,'blocks')) {
           if (!allowBlocks) fail('invalid_definition','','/blocks');
           usedBlocks = true;
-          if (expression.blocks.format === 'html') need('html-v1');
-          if (expression.blocks.remove && expression.blocks.remove.length) need('css-v1');
+          if (expression.blocks.format === 'html') need('html');
+          if (expression.blocks.remove && expression.blocks.remove.length) need('css');
           const selected = evaluate(expression.blocks.select,item);
           const blocks = call('blocks',bridgeValue(selected),expression.blocks,response.url,responses.get(response).id);
           for (const [key,asset] of Object.entries(blocks.assets)) { if (own(generated,key)) fail('value_invalid','','/assets'); generated[key] = asset; }
           value = blocks.blocks;
-        } else if (own(expression,'script')) { need('script-v2'); value = invokeField(expression.script,scope,response); }
+        } else if (own(expression,'script')) { need('script'); value = invokeField(expression.script,scope,response); }
         else value = binding(expression,parameters,false);
         for (const step of expression.steps || []) {
           if (value === null) break;
