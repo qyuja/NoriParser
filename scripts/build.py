@@ -4,12 +4,18 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import zipfile
 
 
-def build(output: Path) -> Path:
+def build(output: Path, *, tag: str | None = None) -> Path:
     resources = Path(__file__).resolve().parents[1] / "Sources/NoriParser/Runtime"
     manifest = json.loads((resources / "manifest.json").read_text())
+    version = manifest["version"]
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
+        raise ValueError("Parser releases require a stable X.Y.Z version")
+    if tag and tag != f"v{version}":
+        raise ValueError(f"Release tag {tag!r} does not match manifest version v{version}")
     names = {"manifest.json", manifest["importScript"]}
     for runtime in manifest["runtimes"].values():
         names.update(runtime["scripts"])
@@ -29,10 +35,15 @@ def build(output: Path) -> Path:
                "hostAPIVersion": manifest["hostAPIVersion"], "file": archive.name,
                "sha256": hashlib.sha256(contents).hexdigest(), "bytes": len(contents)}
     (output / "release.json").write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n")
+    checksums = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
+                 for path in [archive, output / "release.json"]]
+    (output / "SHA256SUMS").write_text("\n".join(checksums) + "\n")
     return archive
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/nori-parser"))
-    print(build(parser.parse_args().output))
+    parser.add_argument("--output", type=Path, default=Path("dist"))
+    parser.add_argument("--tag", help="Release tag; must equal v plus the manifest version")
+    arguments = parser.parse_args()
+    print(build(arguments.output, tag=arguments.tag))
