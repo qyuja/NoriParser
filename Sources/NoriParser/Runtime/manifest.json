@@ -1,0 +1,28 @@
+{
+  "format": "nori-parser",
+  "formatVersion": 1,
+  "version": "0.2.0",
+  "hostAPIVersion": 1,
+  "importScript": "legado-import.js",
+  "runtimes": {
+    "javascript": {
+      "scripts": [
+        "sdk.js"
+      ],
+      "cacheScope": ""
+    },
+    "legado": {
+      "scripts": [
+        "sdk.js",
+        "legado.js"
+      ],
+      "cacheScope": ":legado-runtime:7"
+    },
+    "nori": {
+      "scripts": [
+        "nori-source.js"
+      ],
+      "cacheScope": ""
+    }
+  }
+}
