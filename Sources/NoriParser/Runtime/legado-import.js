@@ -10,6 +10,79 @@ var NoriParserImport = (function () {
     return native('url', {value: value, base: base || null, forceHTTPS: !!forceHTTPS, appendPath: appendPath || null});
   }
   function digest(value) { return native('digest', {value: value}); }
+
+  // Optional import API. No new host call is made by normalize or loginMetadata.
+  function webURL(value) {
+    var text = string(value).trim();
+    return text ? native('webURL', {value: text}) : null;
+  }
+  function staticPageURL(raw) {
+    if (raw.sourceUrl != null && typeof raw.sourceUrl !== 'string') return null;
+    if (string(raw.sourceUrl).trim()) return webURL(raw.sourceUrl);
+    var sort = string(raw.sortUrl).trim();
+    if (!sort || /<js>|^@js:/i.test(sort)) return null;
+    var entries;
+    if (sort.startsWith('[')) {
+      try { entries = JSON.parse(sort); } catch (_) { return null; }
+    } else {
+      entries = sort.split(/&&|[\r\n\u0085\u2028\u2029]/);
+    }
+    for (var entry of entries) {
+      var candidate = typeof entry === 'string' ? entry : string(entry && entry.url);
+      if (/<js>|@js:/i.test(candidate)) continue;
+      var parts = candidate.split('::');
+      if (parts.length > 2) continue;
+      var page = webURL(parts[parts.length - 1]);
+      if (page) return page;
+    }
+    return null;
+  }
+  function classify(document) {
+    var items = Array.isArray(document) ? document : [document];
+    var unsupported = ['replaceRule', 'httpTTS', 'theme', 'readConfig', 'dictRule', 'replacement',
+      'speakUrl', 'themeName', 'textSize', 'dictName', 'ttsUrl'];
+    var kind = null, keys = new Set(), entries = [];
+    for (var raw of items) {
+      var fields = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      if (unsupported.some(function (key) { return key in fields; })) {
+        return {error: '随阅暂不支持此类规则，仅支持导入书源与网页订阅'};
+      }
+      var book = 'bookSourceName' in fields || 'bookSourceUrl' in fields;
+      var web = 'sourceName' in fields || 'sourceUrl' in fields || 'sortUrl' in fields;
+      if ((book && web) || (book && kind === 'page') || (web && kind === 'source')
+          || fields.format === 'nori-source' || fields.format === 'nori-collection') {
+        return {error: '文件包含多种资源，请分开导入。'};
+      }
+      if (book) {
+        kind = 'source';
+        var key = string(fields.bookSourceUrl), name = string(fields.bookSourceName);
+        if (key.trim() && name.trim()) {
+          if (keys.has(key)) entries.push({skip: {name: name, reason: '重复书源'}});
+          else {
+            keys.add(key);
+            entries.push({source: {}});
+          }
+          continue;
+        }
+      } else if (web) {
+        kind = 'page';
+        var title = string(fields.sourceName).trim(), address = staticPageURL(fields);
+        if (title && address) {
+          var js = fields.enableJs;
+          entries.push({page: {name: title, url: address, group: string(fields.sourceGroup).trim() || null,
+            icon: webURL(fields.sourceIcon), enableJS: js !== false && js !== 0 && string(js).trim().toLowerCase() !== 'false'}});
+          continue;
+        }
+      }
+      entries.push({skip: {name: '未识别', reason: '缺少名称或有效入口'}});
+    }
+    return {entries: entries};
+  }
+  function pageMetadata() {
+    var title = native('htmlFirst', {selector: 'title'});
+    var icon = native('htmlFirst', {selector: 'link[rel*=icon][href]', attribute: 'href'});
+    return {title: string(title).trim(), icon: string(icon).trim() || '/favicon.ico'};
+  }
   function localVersion(raw) {
     for (var field of ['jsLib', 'loginUrl']) {
       var match = string(raw[field]).match(/localVersion\s*=\s*["'][^"']+["']/);
@@ -133,6 +206,8 @@ var NoriParserImport = (function () {
     return {manifest: manifest, definitions: definitions};
   }
   return {
+    classify: classify,
+    pageMetadata: pageMetadata,
     normalize: function (input) { try { return normalize(input); } catch (error) { return {error: String(error.message || error)}; } },
     loginMetadata: function (input) { return loginMetadata(input.entries[0], input.base); }
   };

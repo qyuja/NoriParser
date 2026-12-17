@@ -13,6 +13,8 @@ public struct ParserPackage: Sendable {
         public let hostAPIVersion: String
         public let runtimes: [String: Runtime]
         public let importScript: String
+        /// Absent on packages that only implement normalize/loginMetadata.
+        public let importAPI: Int?
     }
 
     public enum PackageError: LocalizedError {
@@ -47,6 +49,7 @@ public struct ParserPackage: Sendable {
         manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: directory.appendingPathComponent("manifest.json")))
         guard manifest.format == "nori-parser", manifest.formatVersion == 1,
               manifest.hostAPIVersion == Self.hostAPIVersion, !manifest.version.isEmpty,
+              manifest.importAPI == nil || manifest.importAPI == 1,
               Set(["javascript", "legado", "nori"]).isSubset(of: Set(manifest.runtimes.keys)),
               manifest.runtimes.values.allSatisfy({ !$0.scripts.isEmpty }) else {
             throw PackageError.incompatibleManifest

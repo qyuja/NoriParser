@@ -1,7 +1,8 @@
 {
   "format": "nori-parser",
   "formatVersion": 1,
-  "version": "26.0.1",
+  "version": "26.0.2",
+  "importAPI": 1,
   "hostAPIVersion": "26.0.1",
   "importScript": "legado-import.js",
   "runtimes": {
