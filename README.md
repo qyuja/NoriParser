@@ -2,7 +2,9 @@
 
 随阅独立的书源解析包，包含 Nori 源、Legado 和原有随阅 JS 的运行时，以及 Legado JSON 导入适配。App 通过自己的 QuickJS 沙箱与原生宿主执行它们。
 
-解析包 `v26.0.2` 增加可选导入接口 `importAPI: 1`。运行时宿主 `hostAPIVersion` 保持 `"26.0.1"`，源文件的 `schemaVersion` 和 Nori SDK 不变。
+解析包 `v26.0.3` 修复 Legado 聚合书源的搜索和发现页请求，保留 `v26.0.2` 引入的可选导入接口 `importAPI: 1`。运行时宿主 `hostAPIVersion` 保持 `"26.0.1"`，源文件的 `schemaVersion` 和 Nori SDK 不变。
+
+Legado 在交给宿主前移除 GET 和 HEAD 的请求体，POST 保留原参数。发现页跳过伪装成分类链接的浏览器按钮。HTTPS 分类接口下发同一主机的 HTTP 链接时，沿用接口的 HTTPS 协议。静态 HTTP 书源和第三方域名保持原样。
 
 ## 使用
 
@@ -68,7 +70,7 @@ python3 scripts/build.py --output dist
 
 输出：
 
-- `nori-parser-26.0.2.zip`：仅含清单及其引用的 JS。
+- `nori-parser-26.0.3.zip`：仅含清单及其引用的 JS。
 - `release.json`：版本、宿主接口要求、ZIP 文件名、SHA256 和字节数。
 - `SHA256SUMS`：ZIP 与 `release.json` 的摘要。
 
@@ -83,8 +85,8 @@ ZIP 不包含 Swift / App 二进制、第三方原生库、书源文件、账号
 3. 创建并推送与版本一致的标签，例如：
 
 ```sh
-git tag v26.0.2
-git push origin v26.0.2
+git tag v26.0.3
+git push origin v26.0.3
 ```
 
 标签必须为稳定版本 `vX.Y.Z`，并与清单版本一致。workflow 在检查通过后创建公开 Release，上传 ZIP、`release.json` 和 `SHA256SUMS`；已有 Release 不覆盖。也可以在 Actions 中手动运行 workflow，指定已存在的标签；检查和打包始终使用该标签的代码。

@@ -139,8 +139,16 @@ var Legado = (function (host) {
         setReverseToc: function (value) { this.reverseToc = !!value; },
         getVariable: function (key) { return bookVariables[String(key)] || ''; },
         putVariable: function (key, value) { bookVariables[String(key)] = text(value); return value; }};
+      var discoveryHosts = null;
       var java = {
-        ajax: function (url) { return request(url).body; },
+        ajax: function (url) {
+          var response = request(url);
+          if (discoveryHosts) {
+            var origin = /^https:\/\/([^\/:?#@]+)\//i.exec(response.url);
+            if (origin && response.body.includes('http://' + origin[1] + '/')) discoveryHosts.add(origin[1]);
+          }
+          return response.body;
+        },
         ajaxAll: function (urls) { return urls.map(function (url) { return connectionResponse(String(url), null, null, null, true); }); },
         getWebViewUA: function () { return 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'; },
         deviceID: function () { return session.deviceID || 'NoriReader'; },
@@ -620,6 +628,7 @@ var Legado = (function (host) {
       }
       function rule(expression, value, expandTemplates, asList, elementsOnly, preserveLocalContent) {
         if (!expression) return '';
+        var previousFailure = requestFailure;
         context.result = value;
         context.src = value;
         expression = String(expression).replace(/@put:(\{[^}]+\})/gi, function (_, definitions) {
@@ -662,6 +671,9 @@ var Legado = (function (host) {
         }
         if (start < expression.length) {
           var remaining = expression.slice(start);
+          // Some list scripts catch every failed route and feed an empty string to $.data.
+          if (asList && output === '' && requestFailure && requestFailure !== previousFailure &&
+              /^\s*(?:@json:|\$)/i.test(remaining)) throw requestFailure;
           if (remaining.trim()) { context.result = output; output = plain(remaining.trim(), output, asList, elementsOnly); }
         }
         context.result = output;
@@ -708,7 +720,9 @@ var Legado = (function (host) {
           }
         });
         Object.keys(headers).forEach(function (name) { headers[name] = interpolate(headers[name]); });
-        var body = options.body;
+        // Legado helpers may attach a default {} to every method. URLSession rejects GET with a body.
+        var method = String(options.method || 'GET').toUpperCase();
+        var body = method === 'GET' || method === 'HEAD' ? null : options.body;
         if (body != null && typeof body !== 'string') {
           body = JSON.stringify(body);
         }
@@ -716,7 +730,7 @@ var Legado = (function (host) {
         if (body && !Object.keys(headers).some(function (name) { return name.toLowerCase() === 'content-type'; })) {
           headers['Content-Type'] = /^\s*[\[{]/.test(body) ? 'application/json' : /^\s*</.test(body) ? 'application/xml' : 'application/x-www-form-urlencoded';
         }
-        var response = host.request({url: url, method: String(options.method || 'GET').toUpperCase(), headers: headers,
+        var response = host.request({url: url, method: method, headers: headers,
           body: body == null ? null : body, charset: options.charset || 'auto', followRedirects: options.followRedirects !== false,
           concurrentRate: raw.concurrentRate || null, rateLimitKey: definition.id});
         // Login actions implement their own status/message handling, as java.ajax does upstream.
@@ -1051,12 +1065,22 @@ var Legado = (function (host) {
           if (option.selected == null || option.label !== option.selected) execute(option.action);
         });
       }
+      function isDiscoveryAction(url) {
+        // Login and download buttons can be encoded as a URL template without an explicit button type.
+        return /^\s*(?:\{\{|@js:|<js>)\s*(?:java\.(?:longToast|toast)\s*\([^;]*\)\s*;\s*)*java\.(?:startBrowser(?:Await|Dp)?|show(?:Reading)?Browser)\s*\(/i.test(url);
+      }
       function explorationChoices() {
         // Explore JS builds URL templates for later pages; expand those when requesting the URL.
         var expression = String(raw.exploreUrl || '').trim();
         if (!expression) throw new Error('NORI_SOURCE_MISSING_KEY:exploreUrl');
-        var output = expression.charAt(0) === '[' ? optionsJSON(expression)
-          : /^\s*(<js>|@js:)/i.test(expression) ? rule(expression, '', false) : expression;
+        var output, hosts = new Set();
+        if (/^\s*(<js>|@js:)/i.test(expression)) {
+          discoveryHosts = hosts;
+          try { output = rule(expression, '', false); }
+          finally { discoveryHosts = null; }
+        } else {
+          output = expression.charAt(0) === '[' ? optionsJSON(expression) : expression;
+        }
         if (typeof output === 'string') {
           if (output.trim().charAt(0) === '[') output = optionsJSON(output);
           else output = output.split(/\r?\n|&&/).map(function (entry) {
@@ -1088,6 +1112,10 @@ var Legado = (function (host) {
               controls.add(choice.title);
             } else if (!choice.type && choice.url != null && choice.url !== '') {
               if (typeof choice.url !== 'string') throw new Error('NORI_SOURCE_VALUE_PARSE_FAILED:exploreUrl[' + index + '].url');
+              if (isDiscoveryAction(choice.url)) return;
+              // HTTPS discovery APIs behind a proxy can return their own links with an HTTP scheme.
+              var origin = /^http:\/\/([^\/:?#@]+)\//i.exec(choice.url);
+              if (origin && hosts.has(origin[1])) choice.url = 'https:' + choice.url.slice(5);
               var key = JSON.stringify({title: choice.title, url: choice.url});
               if (directories.has(key)) { reportSkipped('discovery', index, 'duplicateValue'); return; }
               directories.add(key);
@@ -1128,7 +1156,10 @@ var Legado = (function (host) {
         return choices;
       }
       function selectedDirectory(filters) {
-        if (filters && filters.explore) { applyControls(filters); return JSON.parse(filters.explore); }
+        if (filters && filters.explore) {
+          var selected = JSON.parse(filters.explore);
+          if (!isDiscoveryAction(selected.url)) { applyControls(filters); return selected; }
+        }
         var choices = exploration(filters);
         var directories = choices.filter(function (item) { return item.url && !item.type; });
         if (!directories.length && choices.some(function (item) { return !item.url && /请先登[录陆]|需要登[录陆]|未登[录陆]|登[录陆]后/.test(String(item.title || '')); })) {
